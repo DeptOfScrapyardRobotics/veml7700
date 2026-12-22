@@ -1,270 +1,173 @@
-Introduction
-============
+# veml7700
 
-PHP Package for the VEML7000 ambient light sensor.
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/dept-of-scrapyard-robotics/veml7700.svg)](https://packagist.org/packages/dept-of-scrapyard-robotics/veml7700)
+[![License](https://img.shields.io/packagist/l/dept-of-scrapyard-robotics/veml7700.svg)](LICENSE)
 
-Compatible I2C Interfaces
-===============
-The VEML7000 communicates with your device over I2C, the InterIntegrated Circuit Protocol.
+Read the Vishay VEML7700 ambient light sensor from PHP over I2C, using the ScrapyardIO GPIO framework.
 
-You can interface with a VEML7000 with this package the following ways:
-* A Linux Single-Board Computer's exposed GPIO pins using the dedicated I2C SDA/SCL pins
-* An MPSSE-enabled USB-to-Serial device such as an FT232H generally using D0 and SCL and D1 for SDA connected to nearly any Linux or MacOS USB port.
+Describe the wiring in a config file, ask the circuit catalog for the sensor, and call `measureRanged()` for lux. The driver picks the gain and integration time the light calls for, or uses the ones you set. Give it a window to watch and it tells your handlers, or mails your event loop, when the light leaves it.
 
-Dependencies
-=============
-This package makes use of modules within:
-* [The ScrapyardIO Framework](https://github.com/ScrapyardIO/framework)
+## Requirements
 
-This package also requires one of the following extensions in order to interface with I2C
-* [POSI Extension v^0.4.0 or newer](https://github.com/php-io-extensions/posi)
-* [FTDI Extension v^0.4.0 or newer](https://github.com/php-io-extensions/ftdi)
+- PHP 8.4, 8.5 or 8.6, thread-safe or not (8.4.27 or 8.5.12 at least, the framework's floor)
+- A Venusian 0.12 application with the `scrapyard-io/framework` 0.12 components (`gpio/i2c`, `gpio/integrated-circuits`)
+- An adapter for your hardware:
+  - `microscrap/scrapyard-linux` (driver `native`) for a Raspberry Pi or other Linux board
+  - `microscrap/scrapyard-ftdi` (driver `ftdi`) for FTDI boards such as the FT232H
 
-In addition, an extension wrapper package is needed
+## Installation
 
-For ext-posi
-* [Microscrap POSIX Package v0.4.0 or newer](https://github.com/microscrap/posix)
-* [Microscrap Native I2C Package v0.4.0 or newer](https://github.com/microscrap/gpio)
-
-For ext-ftdi
-* [Microscrap FTDI Package v0.4.0 or newer](https://github.com/microscrap/ftdi)
-* [Microscrap MPSSE Package v0.4.0 or newer](https://github.com/microscrap/mpsse)
-
-Installing from Composer
-====================
-Inside the root of your PHP Project, simply require the VEML7000 package from composer
-```shell
-composer require dept-of-scrapyard-robotics/veml7000
+```bash
+composer require dept-of-scrapyard-robotics/veml7700
+php computer vendor:publish --tag=veml7700-config
 ```
 
-Framework Configuration
-====================
+The service provider is discovered automatically. It merges a wiring config under `circuits.veml7700` and registers the chip with the circuit catalog. Publishing writes `config/circuits/veml7700.php`, with `driver => 'none'` until you fill in your bench.
 
-If you would like to use the ScrapyardIO Framework to bootstrap your sensor without
-wasting lines configuring your sensor right in the script you can add your desired
-configuration to scrapyard-io.php, such as in this example: 
+## Quick start
+
+A VEML7700 on a Raspberry Pi's I2C bus 1:
+
 ```php
-
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\VEML7000;
-
+// config/circuits/veml7700.php
 return [
-    'boards' => [
-        'veml7000-native' => [
-            'class_name' => VEML7000::class,
-            'connection' => [
-                'driver' => 'native',
-            ],
-            'startup' => [
-                'i2c' => [
-                    'chip_device' => 1,
-                    'slave_address' => 0x10,
-                ],
-            ],
+    'default_config' => 'i2c',
+    'configs' => [
+        'i2c' => [
+            'driver' => 'native',
+            'device' => 1,
+            'slave' => 0x10,
+            'gain' => 0.125,
+            'integration_ms' => 100,
+            'power_saving_mode' => null,
         ],
-        'veml7000-usb' => [
-            'class_name' => VEML7000::class,
-            'connection' => [
-                'driver' => 'usb',
-            ],
-            'startup' => [
-                'i2c' => [
-                    'chip_device' => 'ft232h',
-                    'slave_address' => 0x10,
-                ],
-            ],
-        ]              
-    ]   
+    ],
 ];
 ```
 
-The keys you choose to represent the integrated circuit's definition are up to you.
-
-To bootstrap quickly using a ScrapyardIO AmbientLightSensor object you can start with the following:
-
 ```php
+$veml = app('circuit')->conjure('veml7700');   // connected, configured and measuring
 
-use RealityInterface\Sensors\Applied\AmbientLighting\AmbientLightSensor;
-
-$veml7000 = AmbientLightSensor::using('veml7000-native');
-
-$lux = $veml7000->getLuminance();
-
+$reading = $veml->measureRanged();
+$reading->lux;      // 156.6
+$reading->light;    // 287, the ambient light channel in counts
+$reading->white;    // 363, the white channel in counts
 ```
 
-Basic Usage
-============
-To use the sensor directly without the framework simply do the following:
-```php
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\VEML7000;
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\Enums\VEML7000I2CAddress;
+## Measuring
 
-$native_sensor = VEML7000::connection('native')
-    ->i2c(1, VEML7000I2CAddress::DEFAULT->value)
-    ->create();
-    
-$lux = $native_sensor->lux;
+The chip measures over and over on its own.
 
-```
+- `measure()` returns the latest result with the settings in force. It waits only for the first one after a change, about 1.25 integration times; after that it is one bus read.
+- `measureRanged()` steps the gain and integration time until the light channel reads between 100 and 10,000 counts, following Vishay's flow chart. It starts from the settings in force, so in steady light it costs one read. In the dark it ends at gain 2 and 800 ms, a couple of seconds after starting from gain 1/8.
 
-Advanced Usage
-==============
-Gain and integration time both influence sensitivity and exposure:
-* Gain controls amplification of the light signal.
-* Integration time controls how long the sensor accumulates light before a reading.
+`$reading->configuration` holds the gain and integration time a reading was taken with. `saturated()` says the light channel was at its ceiling.
 
-The VEML7000 also provides power-saving controls and interrupt threshold controls through
-the same property-based API:
-```php
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\Enums\VEML7000Gain;
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\Enums\VEML7000IntegrationTime;
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\Enums\VEML7000Mode;
+### In an event loop
 
-$native_sensor->light_gain = VEML7000Gain::DOUBLE;
-$native_sensor->light_integration_time = VEML7000IntegrationTime::MS400;
-$native_sensor->light_psm = VEML7000Mode::PSM_1000;
-$native_sensor->light_psm_en = true;
-```
-
-When using the sensor directly, you can also read active values:
-```php
-$gain = $native_sensor->light_gain;
-$integration_time = $native_sensor->light_integration_time;
-$resolution = $native_sensor->resolution;
-$autolux = $native_sensor->autolux;
-```
-
-Injected into the Framework
-=========
-
-To inject into the framework, that is, bootstrap the device directly then pass it off to an `AmbientLightSensor` object
-simply do the following:
+`collect()` and `collectRanged()` never wait. They return `null` while a result is still being taken:
 
 ```php
-
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\VEML7000;
-use DeptOfScrapyardRobotics\Sensors\VEML7000\VEML7000\Enums\VEML7000I2CAddress;
-use RealityInterface\Sensors\Applied\AmbientLighting\AmbientLightSensor;
-
-$usb_sensor = VEML7000::connection('usb')
-    ->i2c('ft232h', VEML7000I2CAddress::DEFAULT->value)
-    ->create();
-    
-$als = AmbientLightSensor::as($usb_sensor);
-
-$lux = $als->getLuminance();
-
+$loop->every(0.05, function () use ($veml): void {
+    if (! is_null($reading = $veml->collectRanged())) {
+        // use $reading->lux
+    }
+}, 'veml7700');
 ```
 
-Calibration
-==========
+## Settings
 
-To calibrate the sensor on the chip, you will need a reference sensor, that is shown to 
-give out reliable Luminance readings. 
-* Bootstrap or inject the sensor into an `AmbientLightSensor` object.
-* Make sure your sensor and the reference sensor are looking at the same target
-* use the getLuminance method on the VEML7000 at the same time as you pull a measurement from the reference.
-* Use the `AmbientLightSensor`'s calibrate method
-
-Refer to this simulated example
 ```php
-
-use RealityInterface\Sensors\Applied\AmbientLighting\AmbientLightSensor;
-
-$veml7000 = AmbientLightSensor::using('veml7000-native');
-
-// Simulated out-of-scope event measuring both sensors at the same time
-$current_lux = $veml7000->getLuminance();
-$ref = (int) "your-reference-lux";
-
-// Add the values from your calibration session here. 
-$veml7000 = $veml7000->calibrate($ref, $current_lux);
-
-// The output of getLuminance() will now be adjusted with your compensation factor
-// computed from the calibration.
-$adjusted_lux = $veml7000->getLuminance();
-
+$veml->configure(new VEML7700Configuration(VEML7700Gain::DOUBLE, VEML7700IntegrationTime::MS_400));
 ```
 
-Sensor API
-==========
-The getters and setters in this API interface with the device directly (register reads/writes),
-so you can use simple property access while still working against the chip itself.
+| Gain | lx per count at 800 ms | Brightest at 25 ms |
+|---|---|---|
+| 2 | 0.0042 | 8,808 lx |
+| 1 | 0.0084 | 17,616 lx |
+| 1/4 | 0.0336 | 70,463 lx |
+| 1/8 | 0.0672 | 140,926 lx |
 
-Readable Properties (Getters)
------------------------------
-* `$sensor->light`  
-  Reads ALS output.
+Halving the integration time doubles both. The right-hand column is before correction.
 
-* `$sensor->white`  
-  Reads white channel output.
+At gain 1/8 and 1/4, `lux` carries Vishay's correction for bright light, characterized to about 100,000 lx; `uncorrected()` gives the plain product. The gains of a real chip are not perfectly matched: ours reads about 11 % higher at the two low gains than at the two high ones, so a ranged reading can step by that much when the gain changes.
 
-* `$sensor->light_interrupt`  
-  Gets whether ALS interrupt generation is enabled.
+`setPowerSaving()` rests the chip 0.5, 1, 2 or 4 seconds between results. `shutdown()` stops it and `wake()` starts it again.
 
-* `$sensor->light_integration_time` (`VEML7000IntegrationTime`)  
-  Gets ALS integration time.
+## Watching a window
 
-* `$sensor->light_high_threshold`  
-  Gets ALS high threshold.
+```php
+$veml->watch(100, 5_000);    // in counts at the settings in force
+```
 
-* `$sensor->light_low_threshold`  
-  Gets ALS low threshold.
+The chip raises a flag once each time the light leaves the window, above or below, and not again until the light has come back inside. A light that is already outside when you call `watch()` raises it straight away. `watch()` takes a persistence, the results in a row that must be outside; `unwatch()` stops it.
 
-* `$sensor->light_interrupt_high`  
-  Gets high-threshold interrupt status.
+`$veml->interrupts()` delivers the flags. Each event carries the latest reading:
 
-* `$sensor->light_interrupt_low`  
-  Gets low-threshold interrupt status.
+```php
+use DeptOfScrapyardRobotics\Sensors\VEML7700\Enums\VEML7700InterruptFunction;
+use DeptOfScrapyardRobotics\Sensors\VEML7700\VEML7700InterruptEvent;
 
-* `$sensor->light_psm` (`VEML7000Mode`)  
-  Gets power saving mode.
+$veml->interrupts()->on(VEML7700InterruptFunction::ABOVE, function (VEML7700InterruptEvent $event): void {
+    $event->reading->lux;    // 412.8
+});
 
-* `$sensor->light_psm_en`  
-  Gets whether power saving mode is enabled.
+$veml->interrupts()->poll();        // checks once, never waits
+$veml->interrupts()->wait(1_000);   // blocks for up to a second
+```
 
-* `$sensor->psm_value`  
-  Gets PSM value in milliseconds (`500`, `1000`, `2000`, `4000`).
+The VEML7700 has no interrupt pin, so each check is one bus read.
 
-* `$sensor->light_gain` (`VEML7000Gain`)  
-  Gets ALS gain.
+The window keeps its light levels when the sensitivity changes. `configure()` and `measureRanged()` write it again in counts at the new gain and integration time, so you can range and watch together. A high threshold of 65535 stays at the top.
 
-* `$sensor->light_shutdown`  
-  Gets shutdown state.
+### On an event loop
 
-* `$sensor->resolution`  
-  Gets lux-per-count resolution based on current gain and integration time.
+```php
+$veml->interrupts('room')->attach($loop);
+```
 
-* `$sensor->lux`  
-  Reads lux using current configuration.
+A timer then checks once per integration time while a window is watched, and each crossing is mailed as a `VEML7700InterruptEvent` named `room.above` or `room.below`; handlers still run. `attach()` takes another interval as its second argument.
 
-* `$sensor->autolux`  
-  Reads lux using automatic gain/integration tuning logic.
+`interruptStatus()` reads the two flags directly, which also clears them.
 
-Writable Properties (Setters)
------------------------------
-* `$sensor->light_interrupt = true;`  
-  Enables or disables ALS interrupt generation.
+## Errors
 
-* `$sensor->light_integration_time = VEML7000IntegrationTime::MS100;`  
-  Sets ALS integration time.
+Everything throws `VEML7700Exception`, which descends from `GeneralPurposeIO\Contracts\IntegratedCircuits\CircuitException`:
 
-* `$sensor->light_high_threshold = 12000;`  
-  Sets ALS high threshold.
+- a read or write the chip does not answer: check its power, wiring and address
+- a chip that does not keep its configuration at boot
+- measuring while it is shut down
+- a gain, integration time, power saving mode or window it does not have
 
-* `$sensor->light_low_threshold = 300;`  
-  Sets ALS low threshold.
+## Upgrading from 0.4
 
-* `$sensor->light_psm = VEML7000Mode::PSM_1000;`  
-  Sets power saving mode.
+0.4 was published as `dept-of-scrapyard-robotics/veml7000`. The chip is the VEML7700, and the package, namespace and classes are now named for it.
 
-* `$sensor->light_psm_en = true;`  
-  Enables or disables power saving mode.
+| 0.4 | 0.12 |
+|---|---|
+| `VEML7000::connection('native')->i2c(1, 0x10)->create()` | `conjure('veml7700')`, or `VEML7700::i2c('native', 1)` |
+| `$sensor->lux`, `->light`, `->white` | `measure()`, which returns them together |
+| `$sensor->autolux` | `measureRanged()->lux` |
+| `$sensor->light_gain = …`, `->light_integration_time = …` | `configure(new VEML7700Configuration(…))` |
+| `$sensor->light_high_threshold`, `->light_low_threshold`, `->light_interrupt` | `watch($low, $high)`, `unwatch()` |
+| `$sensor->light_psm`, `->light_psm_en`, `->psm_value` | `setPowerSaving(new VEML7700PowerSaving(…))` |
+| `$sensor->light_shutdown` | `shutdown()`, `wake()` |
 
-* `$sensor->psm_value = 1000;`  
-  Sets power saving mode by millisecond value (`500`, `1000`, `2000`, `4000`).
+Lux values change for any setting but gain 1 at 100 ms: 0.4 wrote the others to the wrong bits of the chip's configuration, and had the 1/8 and 1/4 multipliers exchanged.
 
-* `$sensor->light_gain = VEML7000Gain::NORMAL;`  
-  Sets ALS gain.
+## Testing
 
-* `$sensor->light_shutdown = false;`  
-  Toggles ALS shutdown.
+```bash
+composer install
+vendor/bin/pest
+```
+
+The suite runs against a fake chip that answers as the one on our bench does, so it needs no hardware.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the support policy and how to report a vulnerability.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

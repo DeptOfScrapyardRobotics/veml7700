@@ -1,10 +1,13 @@
 {
-    "name": "dept-of-scrapyard-robotics/veml7000",
-    "description": "Drive VEML7000 lux sensors over I2C with PHP",
+    "name": "dept-of-scrapyard-robotics/veml7700",
+    "description": "Read the VEML7700 ambient light sensor over I2C with scrapyard-io: lux with auto-ranging, and a watched window delivered by poll, wait or event loop.",
     "type": "library",
-    "version": "0.4.0",
+    "version": "0.12.0",
     "keywords": [
-        "framework",
+        "veml7700",
+        "ambient-light",
+        "lux",
+        "i2c",
         "scrapyard-io"
     ],
     "license": "MIT",
@@ -16,27 +19,51 @@
         }
     ],
     "require": {
-        "php": "^8.3",
-        "scrapyard-io/waveforms": "^0.4.0",
-        "scrapyard-io/reality-interface": "^0.4.0",
-        "scrapyard-io/bare-metal": "^0.4.0"
+        "php": "~8.4.27||^8.5.12",
+        "gpio/contracts": "^0.12.0",
+        "gpio/integrated-circuits": "^0.12.0",
+        "gpio/nuts-and-bolts": "^0.12.0",
+        "venusian-voyager/contracts": "^0.12.0",
+        "venusian-voyager/nuts-and-bolts": "^0.12.0",
+        "venusian-voyager/vessel": "^0.12.0"
+    },
+    "require-dev": {
+        "gpio/i2c": "^0.12.0",
+        "pestphp/pest": "^5",
+        "venusian-voyager/config": "^0.12.0",
+        "venusian-voyager/io-pools": "^0.12.0"
     },
     "suggest": {
-        "scrapyard-io/i2c": "^0.3.0 - For direct linux-based I2C",
-        "scrapyard-io/mpsse": "^0.3.0 - For I2C/GPIO over an FTDI Serial-to-USB Device"
+        "gpio/i2c": "^0.12.0 - I2C connections for VEML7700Transport",
+        "microscrap/scrapyard-ftdi": "^0.12.0 - the ftdi driver: I2C on an FT232H and its kin",
+        "microscrap/scrapyard-linux": "^0.12.0 - the native driver: i2c-dev on Linux",
+        "venusian-voyager/io-pools": "^0.12.0 - the event loop interrupts()->attach() puts the dispatcher on"
     },
     "autoload": {
         "psr-4": {
-            "DeptOfScrapyardRobotics\\Sensors\\VEML7000\\": "src/"
+            "DeptOfScrapyardRobotics\\Sensors\\VEML7700\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "DeptOfScrapyardRobotics\\Tests\\": "tests/"
+            "DeptOfScrapyardRobotics\\Sensors\\VEML7700\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.12.x-dev"
+        },
+        "venusian": {
+            "providers": [
+                "DeptOfScrapyardRobotics\\Sensors\\VEML7700\\Providers\\VEML7700ServiceProvider"
+            ]
         }
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
     },
     "minimum-stability": "dev",
     "prefer-stable": true
